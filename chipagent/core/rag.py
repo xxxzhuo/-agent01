@@ -4,8 +4,10 @@ RAG（检索增强生成）模块
 """
 
 from typing import List, Dict, Any, Optional
+from pathlib import Path
 from chipagent.core.vector_db import VectorDatabase
 from chipagent.core.memory import MemoryManager
+from chipagent.core.datasheet_loader import DatasheetLoader
 from chipagent.logging_config import LoggerManager
 
 logger = LoggerManager.get_logger("core.rag")
@@ -52,6 +54,52 @@ class RAGSystem:
         ]
         self.add_knowledge(chip_knowledge)
         logger.info("芯片设计知识库已加载")
+    
+    def add_datasheet_knowledge(self, datasheet_dir: str) -> Dict[str, Any]:
+        """从PDF提取的数据表加载知识
+        
+        Args:
+            datasheet_dir: 数据表提取结果目录（包含summary.json的目录）
+            
+        Returns:
+            导入统计信息
+        """
+        datasheet_path = Path(datasheet_dir)
+        
+        if not datasheet_path.exists():
+            logger.error(f"数据表目录不存在: {datasheet_dir}")
+            return {"status": "failed", "error": "目录不存在"}
+        
+        try:
+            # 加载数据表
+            loader = DatasheetLoader(str(datasheet_path))
+            logger.info(f"加载数据表: {loader.get_product_name()}")
+            
+            # 加载所有页面
+            loader.load_all_pages()
+            
+            # 获取文档
+            documents = loader.get_all_documents()
+            
+            if not documents:
+                logger.warning("数据表无有效文档")
+                return {"status": "empty", "product": loader.get_product_name()}
+            
+            # 添加到知识库
+            self.add_knowledge(documents)
+            
+            # 返回统计信息
+            stats = loader.get_metadata_dict()
+            stats["status"] = "success"
+            
+            logger.info(f"成功导入数据表: {loader.get_product_name()} "
+                       f"({len(documents)}个文档)")
+            
+            return stats
+            
+        except Exception as e:
+            logger.error(f"导入数据表失败: {e}", exc_info=True)
+            return {"status": "failed", "error": str(e)}
     
     def retrieve_relevant_context(self, query: str, top_k: int = 3) -> List[str]:
         """检索相关的上下文信息
